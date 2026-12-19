@@ -634,6 +634,13 @@ function Base.show(io::IO, monad::Monad)
     printSimulationIDs(io, monad)
 end
 
+"""
+    printSimulationIDs(io::IO, T::AbstractTrial, n_indent::Int=1)
+
+Print the IDs of the simulations in `T` on one line, indented by `n_indent` levels of two
+spaces, with runs of consecutive IDs shortened to ranges, as in `Simulations: 1-3, 5, 7-8`.
+The `show` method of [`Monad`](@ref) uses it.
+"""
 function printSimulationIDs(io::IO, T::AbstractTrial, n_indent::Int=1)
     print(io, "  "^n_indent, "Simulations: $(_compressedIDStr(simulationIDs(T)))")
 end
