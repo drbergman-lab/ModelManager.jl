@@ -1,5 +1,6 @@
 using Test
 using ModelManager
+using Aqua
 using Distributions
 using DataFrames
 using Random
@@ -368,6 +369,26 @@ _test_dict_dist(sim, obs)  = Dict("not" => "a real")
 _test_throwing_ss          = [QoI("x", _sim_throws)]
 
 @testset "ModelManager.jl" begin
+
+    ################## Aqua ##################
+
+    @testset "Aqua" begin
+        Aqua.test_all(ModelManager;
+            #! `variationValues(ev, cdf::Real)` and `variationValues(f::Function, args...)` are ambiguous
+            #! for `variationValues(f, 0.5)`. Excluded only until `ev` is typed (`ev::AbstractVariation`)
+            #! in src/variations.jl; every other function is still checked.
+            ambiguities = (; exclude = [ModelManager.variationValues]),
+            #! `CoVariation(inputs::Vararg{T}) where {T<:ElementaryVariation}` leaves `T` unbound for a
+            #! zero-argument call. Marked broken until it takes a first member explicitly
+            #! (`CoVariation(ev1::T, evs::Vararg{T})`); the broken mark errors once that lands, so it
+            #! cannot be forgotten.
+            unbound_args = (; broken = true),
+            #! `run` is `Base.run`, extended as the package's entry verb, and `run(sims::AbstractVector)`
+            #! (launch a vector of trials as one batch) is documented API whose signature names no
+            #! ModelManager type. That is the only such method; every other `run` takes a package type.
+            piracies = (; treat_as_own = [Base.run]),
+        )
+    end
 
     ################## compressIDs ##################
 
