@@ -75,6 +75,12 @@ end
 #! `problem.jld2` files from loading as themselves and break resume. Adding types is compatible;
 #! changing them is not. Gaining a supertype is also compatible — verified against a `problem.jld2`
 #! written before these structs subtyped anything.
+#!
+#! The `CoVariation` inside a `DiscreteCoSource` is parameterised by its members' concrete type
+#! (`CoVariation{DiscreteVariation{Float64}}`) since JLD2 on Julia 1.14 could not read back the bare
+#! `UnionAll` `CoVariation{DiscreteVariation}` that was stored before. The field stays
+#! `CoVariation{<:DiscreteVariation}`, so files holding that older type still match it and load on
+#! the Julia versions that could read them.
 
 ################## CalibrationParameter ##################
 
