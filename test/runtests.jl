@@ -874,6 +874,60 @@ _test_throwing_ss          = [QoI("x", _sim_throws)]
         @test all(pv.latent_variations[i] === cps[i].lv for i in eachindex(cps))
     end
 
+    @testset "CoVariation of DiscreteVariations has a concrete parameter" begin
+        xa = XMLPath(["path", "a"])
+        xb = XMLPath(["path", "b"])
+
+        # Same value type: the parameter and the element type are the members' concrete type, not
+        # the `UnionAll` `DiscreteVariation`, which JLD2 on Julia 1.14 could not read back.
+        cv = CoVariation(DiscreteVariation(:config, xa, [1.0, 2.0]),
+                         DiscreteVariation(:config, xb, [3.0, 4.0]))
+        @test cv isa CoVariation{DiscreteVariation{Float64}}
+        @test isconcretetype(eltype(cv.variations))
+        @test cv isa CoVariation{<:DiscreteVariation}
+
+        # Mixed value types: a `Union` of the concrete member types, still no `UnionAll`.
+        mixed = CoVariation([DiscreteVariation(:config, xa, [1, 2]),
+                             DiscreteVariation(:config, xb, [3.0, 4.0])])
+        T = eltype(mixed.variations)
+        @test T isa Union
+        @test !(T isa UnionAll)
+        @test all(isconcretetype, Base.uniontypes(T))
+        @test Set(Base.uniontypes(T)) == Set([DiscreteVariation{Int}, DiscreteVariation{Float64}])
+        @test mixed isa CoVariation{<:DiscreteVariation}
+        @test mixed.variations[1].values == [1, 2]
+        @test mixed.variations[2].values == [3.0, 4.0]
+
+        # Behaviour is otherwise unchanged: default and explicit names, length, the equal-length
+        # assertion, and the calibration conversion that dispatches on `CoVariation{<:DiscreteVariation}`.
+        @test variationName(cv) == join(variationName.(cv.variations), " AND ")
+        @test variationName(CoVariation(cv.variations; name="pair")) == "pair"
+        @test length(cv) == 2
+        @test_throws AssertionError CoVariation(DiscreteVariation(:config, xa, [1.0, 2.0]),
+                                                DiscreteVariation(:config, xb, [3.0]))
+        @test ModelManager._toCalibrationParameter(mixed).source isa ModelManager.DiscreteCoSource
+        @test ModelManager._particleRowToDisplay(ModelManager._toCalibrationParameter(mixed), [0.9]) == [2, 4.0]
+
+        # `show` still lists each member's values (it compared the parameter to `DiscreteVariation`).
+        @test occursin("values: ", sprint(show, cv))
+        @test occursin("CoVariation (DiscreteVariation):", sprint(show, mixed))
+        distributed = CoVariation(DistributedVariation(:config, xa, Uniform(0.0, 1.0)),
+                                  DistributedVariation(:config, xb, Uniform(1.0, 2.0)))
+        @test occursin("CoVariation (DistributedVariation):", sprint(show, distributed))
+        @test occursin("distribution: ", sprint(show, distributed))
+        @test !occursin("values: ", sprint(show, distributed))
+
+        # The source a calibration stores in `problem.jld2` reads back as itself.
+        mktempdir() do dir
+            path = joinpath(dir, "cosource.jld2")
+            jldsave(path; source=ModelManager.DiscreteCoSource(cv))
+            loaded = jldopen(f -> f["source"], path)
+            @test loaded isa ModelManager.DiscreteCoSource
+            @test typeof(loaded.cv) == typeof(cv)
+            @test [v.values for v in loaded.cv.variations] == [[1.0, 2.0], [3.0, 4.0]]
+        end
+    end
+
     ################## ABCSMC ##################
 
     @testset "ABCSMC construction and validation" begin
@@ -3164,6 +3218,9 @@ _test_throwing_ss          = [QoI("x", _sim_throws)]
         @test ModelManager.variationLocation(cv) == [:rules, :config]
         @test ModelManager.variationTarget(cv) == XMLPath.([rules_path, config_path])
         @test length(cv) == 2
+        @test cv isa CoVariation{DiscreteVariation{Int}}    # concrete, not the bare DiscreteVariation
+        cv = CoVariation((rules_path, [1, 2]), (config_path, [3.0, 4.0]))
+        @test eltype(cv.variations) == Union{DiscreteVariation{Int},DiscreteVariation{Float64}}
         cv = CoVariation((XMLPath(rules_path), Uniform(0, 1)), (config_path, Normal()); name="pair")
         @test ModelManager.variationLocation(cv) == [:rules, :config]
         @test variationName(cv) == "pair"
