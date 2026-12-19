@@ -911,6 +911,11 @@ _test_throwing_ss          = [QoI("x", _sim_throws)]
         # `show` still lists each member's values (it compared the parameter to `DiscreteVariation`).
         @test occursin("values: ", sprint(show, cv))
         @test occursin("CoVariation (DiscreteVariation):", sprint(show, mixed))
+        distributed = CoVariation(DistributedVariation(:config, xa, Uniform(0.0, 1.0)),
+                                  DistributedVariation(:config, xb, Uniform(1.0, 2.0)))
+        @test occursin("CoVariation (DistributedVariation):", sprint(show, distributed))
+        @test occursin("distribution: ", sprint(show, distributed))
+        @test !occursin("values: ", sprint(show, distributed))
 
         # The source a calibration stores in `problem.jld2` reads back as itself.
         mktempdir() do dir
