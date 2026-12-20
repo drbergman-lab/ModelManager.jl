@@ -622,8 +622,10 @@ end
 #! vector are not TOML scalars — and are handled explicitly below. The
 #! "every ABCSMC field is either a TOML scalar or explicitly handled" testset asserts that partition
 #! still covers the struct, so a future non-scalar field cannot be silently dropped from the file.
-_tomlScalarType(::Type{T}) where {T} = T
-_tomlScalarType(::Type{Union{Nothing,T}}) where {T} = T
+#! A field typed `Union{Nothing,T}` is stored as `T` when set. `Base.nonnothingtype` drops `Nothing`
+#! from the union (and leaves every other type alone), without a `where {T}` that a bare `Nothing`
+#! would leave unbound.
+_tomlScalarType(T::Type) = T === Nothing ? T : Base.nonnothingtype(T)
 
 _isTomlScalar(::Type{<:Union{Real,AbstractString}}) = true
 _isTomlScalar(::Type) = false

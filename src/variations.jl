@@ -382,17 +382,19 @@ struct CoVariation{T<:ElementaryVariation} <: AbstractVariation
         return new{S}(convert(Vector{S}, evs), variation_name)
     end
 
-    function CoVariation(inputs::Vararg{T}; name::Union{Nothing,AbstractString}=nothing) where {T<:ElementaryVariation}
-        return CoVariation(Vector{T}([inputs...]); name=name)
+    #! Each variadic form takes its first member explicitly, so a call with no members matches none of
+    #! them: it would otherwise match all three (ambiguous) and leave `T` unbound in this one.
+    function CoVariation(input::T, inputs::Vararg{T}; name::Union{Nothing,AbstractString}=nothing) where {T<:ElementaryVariation}
+        return CoVariation(Vector{T}([input, inputs...]); name=name)
     end
 
     #! The tuple forms build their members with the location-free `DistributedVariation(target,
     #! distribution)` / `DiscreteVariation(target, values)` defined under "Location inference", so the
     #! location of each is whatever the active simulator's `inferVariationLocation` says, and the
     #! target may be anything those forms accept.
-    function CoVariation(inputs::Vararg{Tuple{Union{XMLPath,Vector{<:AbstractString}},Distribution},N}; name::Union{Nothing,AbstractString}=nothing) where {N}
+    function CoVariation(input::Tuple{Union{XMLPath,Vector{<:AbstractString}},Distribution}, inputs::Vararg{Tuple{Union{XMLPath,Vector{<:AbstractString}},Distribution},N}; name::Union{Nothing,AbstractString}=nothing) where {N}
         variations = DistributedVariation[]
-        for (target, distribution) in inputs
+        for (target, distribution) in (input, inputs...)
             push!(variations, DistributedVariation(target, distribution))
         end
         default_name = join(variationName.(variations), " AND ")
@@ -400,10 +402,10 @@ struct CoVariation{T<:ElementaryVariation} <: AbstractVariation
         return new{DistributedVariation}(variations, variation_name)
     end
 
-    function CoVariation(inputs::Vararg{Tuple{Union{XMLPath,Vector{<:AbstractString}},Vector},N}; name::Union{Nothing,AbstractString}=nothing) where {N}
+    function CoVariation(input::Tuple{Union{XMLPath,Vector{<:AbstractString}},Vector}, inputs::Vararg{Tuple{Union{XMLPath,Vector{<:AbstractString}},Vector},N}; name::Union{Nothing,AbstractString}=nothing) where {N}
         variations = DiscreteVariation[]
         n_discrete = -1
-        for (target, val) in inputs
+        for (target, val) in (input, inputs...)
             n_vals = length(val)
             if n_discrete == -1
                 n_discrete = n_vals
