@@ -350,7 +350,9 @@ cdf(ev::ElementaryVariation, ::Real) = error("cdf not defined for $(typeof(ev))"
 A co-variation of one or more [`ElementaryVariation`](@ref)s that are varied together.
 
 Each constituent variation must be of the same subtype (all `DiscreteVariation` or all
-`DistributedVariation`).
+`DistributedVariation`). A co-variation of `DiscreteVariation`s is parameterised by its members'
+concrete type, e.g. `CoVariation{DiscreteVariation{Float64}}`, or by a `Union` of them when their
+value types differ; dispatch on `CoVariation{<:DiscreteVariation}` to cover every case.
 
 The tuple forms name each target as an `XMLPath` or a vector of strings and carry no location: each
 member is built with the location-free constructor, which infers it through the active simulator's
@@ -367,24 +369,32 @@ struct CoVariation{T<:ElementaryVariation} <: AbstractVariation
         return new{DistributedVariation}(evs, variation_name)
     end
 
+    #! The parameter is the members' own concrete type (`DiscreteVariation{Float64}`), or a `Union` of
+    #! them when their value types differ -- never the bare `DiscreteVariation`. That one is a
+    #! `UnionAll`, and JLD2 on Julia 1.14 cannot read back a `CoVariation{DiscreteVariation}` (nor the
+    #! `Vector{DiscreteVariation}` inside it) from `problem.jld2`: "UnionAll has hidden fields and can
+    #! only be allocated by the runtime", so a calibration with a discrete co-variation could not resume.
     function CoVariation(evs::Vector{<:DiscreteVariation}; name::Union{Nothing,AbstractString}=nothing)
         @assert (length.(evs) |> unique |> length) == 1 "All DiscreteVariations in a CoVariation must have the same length."
         default_name = join(variationName.(evs), " AND ")
         variation_name = isnothing(name) ? default_name : String(name)
-        return new{DiscreteVariation}(evs, variation_name)
+        S = _concreteMemberType(evs)
+        return new{S}(convert(Vector{S}, evs), variation_name)
     end
 
-    function CoVariation(inputs::Vararg{T}; name::Union{Nothing,AbstractString}=nothing) where {T<:ElementaryVariation}
-        return CoVariation(Vector{T}([inputs...]); name=name)
+    #! Each variadic form takes its first member explicitly, so a call with no members matches none of
+    #! them: it would otherwise match all three (ambiguous) and leave `T` unbound in this one.
+    function CoVariation(input::T, inputs::Vararg{T}; name::Union{Nothing,AbstractString}=nothing) where {T<:ElementaryVariation}
+        return CoVariation(Vector{T}([input, inputs...]); name=name)
     end
 
     #! The tuple forms build their members with the location-free `DistributedVariation(target,
     #! distribution)` / `DiscreteVariation(target, values)` defined under "Location inference", so the
     #! location of each is whatever the active simulator's `inferVariationLocation` says, and the
     #! target may be anything those forms accept.
-    function CoVariation(inputs::Vararg{Tuple{Union{XMLPath,Vector{<:AbstractString}},Distribution},N}; name::Union{Nothing,AbstractString}=nothing) where {N}
+    function CoVariation(input::Tuple{Union{XMLPath,Vector{<:AbstractString}},Distribution}, inputs::Vararg{Tuple{Union{XMLPath,Vector{<:AbstractString}},Distribution},N}; name::Union{Nothing,AbstractString}=nothing) where {N}
         variations = DistributedVariation[]
-        for (target, distribution) in inputs
+        for (target, distribution) in (input, inputs...)
             push!(variations, DistributedVariation(target, distribution))
         end
         default_name = join(variationName.(variations), " AND ")
@@ -392,10 +402,10 @@ struct CoVariation{T<:ElementaryVariation} <: AbstractVariation
         return new{DistributedVariation}(variations, variation_name)
     end
 
-    function CoVariation(inputs::Vararg{Tuple{Union{XMLPath,Vector{<:AbstractString}},Vector},N}; name::Union{Nothing,AbstractString}=nothing) where {N}
+    function CoVariation(input::Tuple{Union{XMLPath,Vector{<:AbstractString}},Vector}, inputs::Vararg{Tuple{Union{XMLPath,Vector{<:AbstractString}},Vector},N}; name::Union{Nothing,AbstractString}=nothing) where {N}
         variations = DiscreteVariation[]
         n_discrete = -1
-        for (target, val) in inputs
+        for (target, val) in (input, inputs...)
             n_vals = length(val)
             if n_discrete == -1
                 n_discrete = n_vals
@@ -406,9 +416,14 @@ struct CoVariation{T<:ElementaryVariation} <: AbstractVariation
         end
         default_name = join(variationName.(variations), " AND ")
         variation_name = isnothing(name) ? default_name : String(name)
-        return new{DiscreteVariation}(variations, variation_name)
+        S = _concreteMemberType(variations)
+        return new{S}(convert(Vector{S}, variations), variation_name)
     end
 end
+
+#! The narrowest type that holds every member: the shared concrete type, or the `Union` of the members'
+#! concrete types. `Union{}` is the identity, so one member gives its own type back unchanged.
+_concreteMemberType(evs::AbstractVector) = mapreduce(typeof, (a, b) -> Union{a,b}, evs; init=Union{})
 
 variationTarget(cv::CoVariation) = variationTarget.(cv.variations)
 variationLocation(cv::CoVariation) = variationLocation.(cv.variations)
@@ -421,7 +436,9 @@ end
 
 function Base.show(io::IO, cv::CoVariation)
     data_type = typeof(cv).parameters[1]
-    data_type_str = string(data_type)
+    #! A discrete co-variation's parameter names its members' value types (`DiscreteVariation{Int64}`,
+    #! or a `Union` of several); the title only says which kind of variation it is.
+    data_type_str = data_type <: DiscreteVariation ? "DiscreteVariation" : string(data_type)
     title_str = "CoVariation ($(data_type_str)):"
     println(io, title_str)
     println(io, "-"^length(title_str))
@@ -434,9 +451,9 @@ function Base.show(io::IO, cv::CoVariation)
         for ind in location_inds
             println(io, "  Variation $ind:")
             println(io, "    target: $(columnName(cv.variations[ind]))")
-            if data_type == DiscreteVariation
+            if data_type <: DiscreteVariation
                 println(io, "    values: $(variationValues(cv.variations[ind]))")
-            elseif data_type == DistributedVariation
+            elseif data_type <: DistributedVariation
                 println(io, "    distribution: $(cv.variations[ind].distribution)")
                 println(io, "    flip: $(cv.variations[ind].flip)")
             end
